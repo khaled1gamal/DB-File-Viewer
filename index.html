@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SQLite DB Viewer Pro</title>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.8.0/sql-wasm.js"></script>
+
+    <style>
+      :root {
+        --primary: #4f46e5;
+        --bg: #f4f6fb;
+        --card: #ffffff;
+        --text: #1e293b;
+      }
+
+      body.dark {
+        --bg: #0f172a;
+        --card: #1e293b;
+        --text: #f1f5f9;
+      }
+
+      body {
+        margin: 0;
+        font-family: "Segoe UI", sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        transition: 0.3s;
+      }
+
+      header {
+        background: var(--card);
+        padding: 15px 20px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
+      }
+
+      button {
+        background: var(--primary);
+        color: white;
+        border: none;
+        padding: 8px 14px;
+        border-radius: 6px;
+        cursor: pointer;
+      }
+
+      .container {
+        display: flex;
+        height: calc(100vh - 70px);
+      }
+
+      .sidebar {
+        width: 250px;
+        background: var(--card);
+        padding: 15px;
+        overflow-y: auto;
+        border-right: 1px solid #ddd;
+      }
+
+      .sidebar h3 {
+        margin-top: 0;
+      }
+
+      .table-list button {
+        display: block;
+        width: 100%;
+        margin-bottom: 8px;
+        background: #e2e8f0;
+        color: #000;
+      }
+
+      body.dark .table-list button {
+        background: #334155;
+        color: white;
+      }
+
+      .main {
+        flex: 1;
+        padding: 20px;
+        overflow-x: auto;
+      }
+
+      .controls {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+        margin-bottom: 15px;
+      }
+
+      input,
+      select {
+        padding: 6px;
+        border-radius: 6px;
+        border: 1px solid #ccc;
+      }
+
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        background: var(--card);
+      }
+
+      th,
+      td {
+        padding: 8px;
+        border-bottom: 1px solid #eee;
+      }
+
+      th {
+        background: var(--primary);
+        color: white;
+      }
+
+      .pagination {
+        margin-top: 15px;
+        display: flex;
+        gap: 8px;
+      }
+
+      @media (max-width: 768px) {
+        .container {
+          flex-direction: column;
+        }
+        .sidebar {
+          width: 100%;
+          border-right: none;
+          border-bottom: 1px solid #ddd;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div>
+        <input type="file" id="dbFile" accept=".db" />
+      </div>
+      <button onclick="toggleDark()">Toggle Dark</button>
+    </header>
+
+    <div class="container">
+      <div class="sidebar">
+        <h3>Tables</h3>
+        <div class="table-list" id="tableList"></div>
+      </div>
+
+      <div class="main">
+        <div class="controls">
+          <input type="text" id="search" placeholder="Search..." />
+          <select id="rowsPerPage">
+            <option value="5">5</option>
+            <option value="10" selected>10</option>
+            <option value="25">25</option>
+          </select>
+        </div>
+
+        <div id="tableContainer"></div>
+        <div class="pagination" id="pagination"></div>
+      </div>
+    </div>
+
+    <script>
+      let db,
+        allData = [],
+        filteredData = [];
+      let currentPage = 1;
+      let rowsPerPage = 10;
+
+      function toggleDark() {
+        document.body.classList.toggle("dark");
+      }
+
+      initSqlJs({
+        locateFile: (file) =>
+          `https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.8.0/${file}`,
+      }).then((SQL) => {
+        document.getElementById("dbFile").addEventListener("change", (e) => {
+          const file = e.target.files[0];
+          const reader = new FileReader();
+          reader.onload = function () {
+            const Uints = new Uint8Array(reader.result);
+            db = new SQL.Database(Uints);
+
+            const tables = db.exec(
+              "SELECT name FROM sqlite_master WHERE type='table';",
+            )[0].values;
+            const tableList = document.getElementById("tableList");
+            tableList.innerHTML = "";
+
+            tables.forEach((t) => {
+              const btn = document.createElement("button");
+              btn.textContent = t[0];
+              btn.onclick = () => loadTable(t[0]);
+              tableList.appendChild(btn);
+            });
+          };
+          reader.readAsArrayBuffer(file);
+        });
+
+        function loadTable(name) {
+          const result = db.exec(`SELECT * FROM ${name}`);
+          if (result.length === 0) return;
+
+          allData = result[0];
+          filteredData = allData.values;
+          currentPage = 1;
+          renderTable();
+        }
+
+        function renderTable() {
+          const container = document.getElementById("tableContainer");
+          const start = (currentPage - 1) * rowsPerPage;
+          const end = start + rowsPerPage;
+          const pageData = filteredData.slice(start, end);
+
+          let html = "<table><tr>";
+          allData.columns.forEach((c) => (html += `<th>${c}</th>`));
+          html += "</tr>";
+
+          pageData.forEach((row) => {
+            html += "<tr>";
+            row.forEach((cell) => (html += `<td>${cell}</td>`));
+            html += "</tr>";
+          });
+
+          html += "</table>";
+          container.innerHTML = html;
+
+          renderPagination();
+        }
+
+        function renderPagination() {
+          const pages = Math.ceil(filteredData.length / rowsPerPage);
+          const pag = document.getElementById("pagination");
+          pag.innerHTML = "";
+
+          for (let i = 1; i <= pages; i++) {
+            const btn = document.createElement("button");
+            btn.textContent = i;
+            btn.onclick = () => {
+              currentPage = i;
+              renderTable();
+            };
+            pag.appendChild(btn);
+          }
+        }
+
+        document
+          .getElementById("search")
+          .addEventListener("input", function () {
+            const value = this.value.toLowerCase();
+            filteredData = allData.values.filter((row) =>
+              row.some((cell) => String(cell).toLowerCase().includes(value)),
+            );
+            currentPage = 1;
+            renderTable();
+          });
+
+        document
+          .getElementById("rowsPerPage")
+          .addEventListener("change", function () {
+            rowsPerPage = parseInt(this.value);
+            currentPage = 1;
+            renderTable();
+          });
+      });
+    </script>
+  </body>
+</html>
