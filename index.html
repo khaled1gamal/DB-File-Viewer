@@ -77,6 +77,12 @@
         color: white;
       }
 
+      .table-list button.selected,
+      body.dark .table-list button.selected {
+        background: var(--primary);
+        color: white;
+      }
+
       .main {
         flex: 1;
         padding: 20px;
@@ -192,7 +198,11 @@
             tables.forEach((t) => {
               const btn = document.createElement("button");
               btn.textContent = t[0];
-              btn.onclick = () => loadTable(t[0]);
+              btn.onclick = () => {
+                Array.from(tableList.children).forEach((child) => child.classList.remove("selected"));
+                btn.classList.add("selected");
+                loadTable(t[0]);
+              };
               tableList.appendChild(btn);
             });
           };
